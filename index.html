@@ -1755,7 +1755,7 @@
         html += `
           <label class="filter-menu-item">
             <input type="checkbox" class="cb-item" data-key="${filterKey}" value="${opt}" ${isChecked ? 'checked' : ''} onchange="onCheckboxItemChange('${popoverId}')" />
-            <span>${opt}</span>
+            <span>${dispLabel(opt)}</span>
           </label>
         `;
       });
@@ -2631,6 +2631,11 @@
     }
 
     // Day cell: bold; > warn days = orange, > alert days = red
+    // Display text only: DB keeps 'Reask Handled' / 'Re-ask'; screen shows 'Re-Ask …'
+    function dispLabel(v) {
+      return String(v == null ? '' : v).replace(/Reask/g, 'Re-Ask').replace(/Re-ask/g, 'Re-Ask').replace(/re-ask/g, 're-Ask').replace(/reask/g, 're-Ask');
+    }
+
     function dayCellHtml(val, str, warnDays, alertDays) {
       if (val === null || val === undefined || str === '-') return '-';
       const n = Number(val);
@@ -2771,12 +2776,12 @@
         const isStatusClickable = (status === 'PENDING') || (status === 'Waiting Approval' && rawApproval === 'Re-ask');
         const statusTitle = status === 'PENDING'
           ? 'Click to enter password and change to Waiting Approval'
-          : (isStatusClickable ? 'Click to enter password and mark Re-ask as handled (Reask Handled)' : 'Status cannot be changed');
+          : (isStatusClickable ? 'Click to enter password and mark Re-Ask as handled (Re-Ask Handled)' : 'Status cannot be changed');
         const statusBtnHtml = `
           <button class="status-badge ${statusClass} ${isStatusClickable ? 'clickable' : 'disabled'}" 
                   onclick="cycleStatus(${post.id}, '${status}')" 
                   title="${statusTitle}">
-            ${status}
+            ${dispLabel(status)}
           </button>
         `;
 
@@ -2789,8 +2794,8 @@
             : `
               <button class="approval-btn approval-Re-ask clickable" 
                       onclick="handleApprovalClick(${post.id})" 
-                      title="Re-ask handled — click to approve as Good (Author only)">
-                Re-ask
+                      title="Re-Ask handled — click to approve as Good (Author only)">
+                Re-Ask
               </button>
             `;
         } else if (status === 'Waiting Approval') {
@@ -2807,7 +2812,7 @@
               <button class="approval-btn approval-Re-ask clickable" 
                       onclick="handleApprovalClick(${post.id})" 
                       title="Click to approve as Good (Author only)">
-                Re-ask
+                Re-Ask
               </button>
             `;
           }
@@ -2815,7 +2820,7 @@
           const label = (rawApproval && rawApproval !== 'EMPTY') ? rawApproval : 'Good';
           approvalHtml = `
             <button class="approval-btn approval-${label} disabled" title="Approved (Completed)">
-              ${label}
+              ${dispLabel(label)}
             </button>
           `;
         }
@@ -2938,7 +2943,7 @@
           'Title': post.title || '',
           'Content': htmlToPlainText(post.content),
           'Author': post.author || '-',
-          'Status': post._status,
+          'Status': dispLabel(post._status),
           'Attention': post.attention ? 'Yes' : '-',
           'Post Date': formatDate(post._postDate),
           'Action': post._firstActionDate ? formatDate(post._firstActionDate) : '-',
@@ -2946,7 +2951,7 @@
           'Day(FA)': post._dayActionStr,
           'Day(Re)': post._dayReaskStr,
           'Day(done)': post._dayApprovalStr,
-          'Approval': approvalLabel
+          'Approval': dispLabel(approvalLabel)
         };
       });
 
@@ -3028,7 +3033,7 @@
       document.getElementById('modal-post-issue-type').textContent = post.issue_type || '-';
       document.getElementById('modal-post-urgency').textContent = post.urgency || 'Normal';
       document.getElementById('modal-post-author').textContent = post.author || '-';
-      document.getElementById('modal-post-status').textContent = post.status || 'PENDING';
+      document.getElementById('modal-post-status').textContent = dispLabel(post.status || 'PENDING');
       document.getElementById('modal-post-date').textContent = formatDate(post.created_at || post.date);
       document.getElementById('modal-post-content').innerHTML = post.content || '<p style="color:#94a3b8;">No content</p>';
 
@@ -3270,7 +3275,7 @@
       const toReaskHandled = (currentStatus === 'Waiting Approval' && post && post.reask_status === 'Re-ask');
 
       if (currentStatus !== 'PENDING' && !toReaskHandled) {
-        alert('Status can only be changed from PENDING, or from Waiting Approval while Approval is Re-ask.');
+        alert('Status can only be changed from PENDING, or from Waiting Approval while Approval is Re-Ask.');
         return;
       }
 
@@ -3398,10 +3403,10 @@
             .eq('id', postId);
 
           if (error) throw error;
-          alert('Status updated to Re-ask.');
+          alert('Status updated to Re-Ask.');
           await loadPosts();
         } catch (err) {
-          alert('Re-ask update error: ' + err.message);
+          alert('Re-Ask update error: ' + err.message);
         }
 
       } else {
@@ -3485,12 +3490,12 @@
       const statusSlices = [
         { label: 'Pending',          value: pendingRows.length,      color: PIE_STATUS['PENDING'] },
         { label: 'Waiting Approval', value: waitingRows.length,      color: PIE_STATUS['Waiting Approval'] },
-        { label: 'Re-ask Pending',   value: reaskPendingRows.length, color: PIE_STATUS['Re-ask Pending'] },
-        { label: 'Reask Handled',    value: reaskHandledRows.length, color: PIE_STATUS['Reask Handled'] },
+        { label: 'Re-Ask Pending',   value: reaskPendingRows.length, color: PIE_STATUS['Re-ask Pending'] },
+        { label: 'Re-Ask Handled',   value: reaskHandledRows.length, color: PIE_STATUS['Reask Handled'] },
         { label: 'Done',             value: doneRows.length,         color: PIE_STATUS['DONE'] }
       ];
       const approvalSlices = ['Waiting Action', 'Plz Review', 'Re-ask', 'Good'].map(k => ({
-        label: k, value: rows.filter(p => p._approvalLabel === k).length, color: PIE_APPROVAL[k]
+        label: dispLabel(k), value: rows.filter(p => p._approvalLabel === k).length, color: PIE_APPROVAL[k]
       }));
 
       // "5 (2 very urgent, 1 attention)" — the parenthesised counts in red
@@ -3545,7 +3550,7 @@
         <div class="dash-card dash-wide">
           <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
             <div class="dash-label">Total Posts</div>
-            <div class="dash-value">${total} <span class="dash-note">(<b>${pendingRows.length}</b> pending, <b>${waitingRows.length}</b> waiting approval, <b>${reaskPendingRows.length}</b> re-ask pending, <b>${reaskHandledRows.length}</b> reask handled, <b>${doneRows.length}</b> done)</span></div>
+            <div class="dash-value">${total} <span class="dash-note">(<b>${pendingRows.length}</b> pending, <b>${waitingRows.length}</b> waiting approval, <b>${reaskPendingRows.length}</b> Re-Ask pending, <b>${reaskHandledRows.length}</b> Re-Ask handled, <b>${doneRows.length}</b> done)</span></div>
           </div>
           <div class="pie-group">
             ${pieWithLegend('Status', statusSlices, 56)}
@@ -3562,7 +3567,7 @@
           <div class="dash-value">${openCardValue(pendingRows, true)}</div>
         </div>
         <div class="dash-card c-reask">
-          <div class="dash-label">Re-ask</div>
+          <div class="dash-label">Re-Ask</div>
           <div class="dash-value dash-value-red">${openCardValue(reaskRows, true)}<span class="dash-note" style="margin-left:0;">, <b class="dash-red-num">${reaskPendingRows.length}</b> pending, <b class="dash-red-num">${reaskHandledRows.length}</b> handled</span></div>
         </div>
         <div class="dash-card c-waiting">
@@ -3578,7 +3583,7 @@
           <div class="dash-value dash-value-red">${pendPendAvg} <span class="dash-red">max ${pendPendMax}</span></div>
         </div>
         <div class="dash-card c-reask">
-          <div class="dash-label">Re-ask Pendency</div>
+          <div class="dash-label">Re-Ask Pendency</div>
           <div class="dash-value dash-value-red">${reaskPendAvg} <span class="dash-red">max ${reaskPendMax}</span></div>
         </div>
         <div class="dash-card c-days">
