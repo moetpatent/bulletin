@@ -1092,7 +1092,7 @@
     .btn-new-post:hover { background-color: var(--primary-hover); }
 
     /* One 8-column grid for both rows so the Status card lines up with Done */
-    .dashboard { display: grid; grid-template-columns: 1.25fr 2.1fr 1.25fr 0.6fr 1.2fr 1.2fr 1.15fr 1.25fr; gap: 10px; }
+    .dashboard { display: grid; grid-template-columns: 1.3fr 2.3fr 1.3fr 0.55fr 1.15fr 1.15fr 1.15fr 1.25fr; gap: 10px; }
     .dash-row { display: contents; }
     .dashboard .dash-card { min-width: 0; }
     .dash-card.dash-wide   { grid-column: 1 / -1; }
@@ -1132,7 +1132,7 @@
     .dash-card.c-days     { border-left-color: #64748b; }
     .dash-value .dash-red { display: inline; margin-left: 8px; color: #dc2626; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
     .dash-value .dash-red-num { font-size: calc(0.8rem + 2pt); }
-    .dash-value .dash-note { display: inline; margin-left: 8px; color: #0f172a; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+    .dash-value .dash-note { display: inline; margin-left: 8px; color: #0f172a; font-size: 0.76rem; font-weight: 700; white-space: nowrap; }
     .dash-value .dash-note .dash-red-num { color: #dc2626; }
     .dash-value .dash-note-big { margin-left: 0; font-size: inherit; color: inherit; }
     .dash-value .dash-note-big .dash-note { margin-left: 4px; }
@@ -3413,7 +3413,7 @@
     // ===== Dashboard (uses ALL posts, not the filtered view) =====
     // Validated categorical palette (fixed slot order, never cycled)
     const PIE_CAT = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4'];
-    const PIE_STATUS   = { 'PENDING': '#e34948', 'Waiting Approval': '#eda100', 'Reask Handled': '#2a78d6', 'DONE': '#008300' };
+    const PIE_STATUS   = { 'PENDING': '#e34948', 'Waiting Approval': '#eda100', 'Re-ask Pending': '#4a3aa7', 'Reask Handled': '#2a78d6', 'DONE': '#008300' };
     const PIE_APPROVAL = { 'Waiting Action': '#1baf7a', 'Plz Review': '#eda100', 'Re-ask': '#e34948', 'Good': '#2a78d6' };
     const PIE_URGENCY = { 'Normal': '#2a78d6', 'Urgent': '#eda100', 'Very Urgent': '#e34948' };
 
@@ -3465,8 +3465,10 @@
       const byStatus = (st) => rows.filter(p => p._status === st);
       const pendingRows      = byStatus('PENDING');
       const doneRows         = byStatus('DONE');
-      const waitingAllRows   = byStatus('Waiting Approval');          // by Status (pie / header)
+      const waitingAllRows   = byStatus('Waiting Approval');
       const reaskHandledRows = byStatus('Reask Handled');
+      // Status pie/header: Waiting Approval + Approval Re-ask  ->  "Re-ask Pending"
+      const reaskPendingRows = waitingAllRows.filter(p => p._approvalLabel === 'Re-ask');
       // Re-ask = Approval is Re-ask and not yet Done (Waiting Approval or Reask Handled)
       const reaskRows   = rows.filter(p => p._approvalLabel === 'Re-ask' && p._status !== 'DONE');
       // Waiting Approval card: WITHOUT the Re-ask posts (they have their own card)
@@ -3482,7 +3484,8 @@
       }));
       const statusSlices = [
         { label: 'Pending',          value: pendingRows.length,      color: PIE_STATUS['PENDING'] },
-        { label: 'Waiting Approval', value: waitingAllRows.length,   color: PIE_STATUS['Waiting Approval'] },
+        { label: 'Waiting Approval', value: waitingRows.length,      color: PIE_STATUS['Waiting Approval'] },
+        { label: 'Re-ask Pending',   value: reaskPendingRows.length, color: PIE_STATUS['Re-ask Pending'] },
         { label: 'Reask Handled',    value: reaskHandledRows.length, color: PIE_STATUS['Reask Handled'] },
         { label: 'Done',             value: doneRows.length,         color: PIE_STATUS['DONE'] }
       ];
@@ -3542,7 +3545,7 @@
         <div class="dash-card dash-wide">
           <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
             <div class="dash-label">Total Posts</div>
-            <div class="dash-value">${total} <span class="dash-note">(<b>${pendingRows.length}</b> pending, <b>${waitingAllRows.length}</b> waiting approval, <b>${reaskHandledRows.length}</b> reask handled, <b>${doneRows.length}</b> done)</span></div>
+            <div class="dash-value">${total} <span class="dash-note">(<b>${pendingRows.length}</b> pending, <b>${waitingRows.length}</b> waiting approval, <b>${reaskPendingRows.length}</b> re-ask pending, <b>${reaskHandledRows.length}</b> reask handled, <b>${doneRows.length}</b> done)</span></div>
           </div>
           <div class="pie-group">
             ${pieWithLegend('Status', statusSlices, 56)}
@@ -3560,7 +3563,7 @@
         </div>
         <div class="dash-card c-reask">
           <div class="dash-label">Re-ask</div>
-          <div class="dash-value dash-value-red">${openCardValue(reaskRows, true)}<span class="dash-note dash-note-big">, ${reaskRows.filter(p => p._status === 'Reask Handled').length} <span class="dash-note">Handled</span></span></div>
+          <div class="dash-value dash-value-red">${openCardValue(reaskRows, true)}<span class="dash-note" style="margin-left:0;">, <b class="dash-red-num">${reaskPendingRows.length}</b> pending, <b class="dash-red-num">${reaskHandledRows.length}</b> handled</span></div>
         </div>
         <div class="dash-card c-waiting">
           <div class="dash-label">Waiting Approval</div>
@@ -3572,19 +3575,19 @@
         </div>
         <div class="dash-card c-pending">
           <div class="dash-label">Pending Pendency</div>
-          <div class="dash-value dash-value-red">${pendPendAvg} <span class="dash-red">max ${pendPendMax} <span class="dash-asof">as of today</span></span></div>
+          <div class="dash-value dash-value-red">${pendPendAvg} <span class="dash-red">max ${pendPendMax}</span></div>
         </div>
         <div class="dash-card c-reask">
           <div class="dash-label">Re-ask Pendency</div>
-          <div class="dash-value dash-value-red">${reaskPendAvg} <span class="dash-red">max ${reaskPendMax} <span class="dash-asof">as of today</span></span></div>
+          <div class="dash-value dash-value-red">${reaskPendAvg} <span class="dash-red">max ${reaskPendMax}</span></div>
         </div>
         <div class="dash-card c-days">
           <div class="dash-label">Avg Day(FA)</div>
-          <div class="dash-value">${fmt1(avgFA)} <span class="dash-red">max ${faMaxToday} <span class="dash-asof">as of today</span></span></div>
+          <div class="dash-value">${fmt1(avgFA)} <span class="dash-red">max ${faMaxToday}</span></div>
         </div>
         <div class="dash-card c-days">
           <div class="dash-label">Avg Day(Done)</div>
-          <div class="dash-value">${fmt1(avgDone)} <span class="dash-red">avg ${fmt1(avgDoneAsOfToday)} <span class="dash-asof">as of today</span></span></div>
+          <div class="dash-value">${fmt1(avgDone)} <span class="dash-red">avg ${fmt1(avgDoneAsOfToday)}</span></div>
         </div>
         </div>
       `;
