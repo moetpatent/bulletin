@@ -29,15 +29,15 @@
       background-color: var(--bg);
       color: var(--text);
       margin: 0;
-      padding: 20px 24px;
+      padding: 20px 5px;
     }
 
     .container {
-      width: 98%;
-      max-width: 2100px;
+      width: 100%;
+      max-width: none;
       margin: 0 auto;
       background: var(--card-bg);
-      padding: 24px 28px;
+      padding: 24px 6px;
       border-radius: 8px;
       box-shadow: 0 4px 16px rgba(0,0,0,0.06);
     }
@@ -95,6 +95,17 @@
       color: #64748b;
     }
     .btn-logout:hover { background: #fee2e2; color: #dc2626; border-color: #fca5a5; }
+
+    .btn-delete-post {
+      background: none;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      color: #94a3b8;
+    }
+    .btn-delete-post:hover { background: #fee2e2; color: #dc2626; border-color: #fca5a5; }
 
     /* Post Form */
     .form-section {
@@ -1072,8 +1083,8 @@
       top: 0;
       z-index: 50;
       background: var(--card-bg);
-      margin: -24px -28px 18px;
-      padding: 16px 28px 12px;
+      margin: -24px -6px 18px;
+      padding: 16px 6px 12px;
       border-bottom: 1px solid var(--border);
       border-radius: 8px 8px 0 0;
     }
@@ -1562,11 +1573,14 @@
               </svg>
               <div id="popover-approval" class="custom-popover filter-menu" onclick="event.stopPropagation()"></div>
             </th>
+
+            <!-- Delete : author only -->
+            <th style="width: 4%;" title="Author can delete the post (with confirmation)">Delete</th>
           </tr>
         </thead>
         <tbody id="posts-tbody">
           <tr>
-            <td colspan="16" style="padding: 30px; color: #94a3b8;">Loading bulletin data...</td>
+            <td colspan="17" style="padding: 30px; color: #94a3b8;">Loading bulletin data...</td>
           </tr>
         </tbody>
       </table>
@@ -2554,7 +2568,7 @@
       } catch (err) {
         console.error('Fetch error:', err);
         document.getElementById('posts-tbody').innerHTML = `
-          <tr><td colspan="16" style="color: red; padding: 20px;">Failed to load data: ${err.message}</td></tr>
+          <tr><td colspan="17" style="color: red; padding: 20px;">Failed to load data: ${err.message}</td></tr>
         `;
       }
     }
@@ -2650,7 +2664,7 @@
     function renderPostsTable() {
       const tbody = document.getElementById('posts-tbody');
       if (postsData.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="16" style="padding: 20px;">No posts found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="17" style="padding: 20px;">No posts found.</td></tr>';
         currentFilteredPosts = [];
         updatePostCountDisplay();
         return;
@@ -2730,7 +2744,7 @@
       });
 
       if (filtered.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="16" style="padding: 24px; color: #64748b;">No matching posts found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="17" style="padding: 24px; color: #64748b;">No matching posts found.</td></tr>';
         currentFilteredPosts = [];
         currentPage = 1;
         renderPagination(0);
@@ -2876,6 +2890,7 @@
             <td>${dayCellHtml(post._dayReaskVal, post._dayReaskStr, 3, 7)}</td>
             <td>${dayCellHtml(post._dayApprovalVal, dayApproval, 7, 10)}</td>
             <td>${approvalHtml}</td>
+            <td>${isAuthorOfPost ? `<button type="button" class="btn-delete-post" onclick="handleDeletePost(${post.id})" title="Delete this post (author only)">🗑</button>` : ''}</td>
           </tr>
         `;
       }).join('');
@@ -3312,6 +3327,48 @@
         await loadPosts();
       } catch (err) {
         alert('Status update error: ' + err.message);
+      }
+    }
+
+    // Delete post (author only, one confirmation). Removes comments, attachments, then the post.
+    async function handleDeletePost(postId) {
+      const post = postsData.find(p => p.id === postId);
+      if (!post) return;
+      if (!currentUser || post.author !== currentUser) {
+        alert(`Only the author (${post.author}) can delete this post.`);
+        return;
+      }
+      const ok = confirm(`Delete post #${post.id}?\n"${post.title || ''}"\n\nThis removes the post, its comments and attachments. This cannot be undone.`);
+      if (!ok) return;
+
+      try {
+        // 1) comments (collect their attachment paths first)
+        const { data: comments, error: cErr } = await supabaseClient
+          .from('comments')
+          .select('id, files')
+          .eq('post_id', postId);
+        if (cErr) throw cErr;
+
+        const paths = [];
+        (post.files || []).forEach(f => { if (f && f.path) paths.push(f.path); });
+        (comments || []).forEach(c => (c.files || []).forEach(f => { if (f && f.path) paths.push(f.path); }));
+
+        if (comments && comments.length) {
+          const { error: dcErr } = await supabaseClient.from('comments').delete().eq('post_id', postId);
+          if (dcErr) throw dcErr;
+        }
+
+        // 2) the post row
+        const { error: dpErr } = await supabaseClient.from('posts').delete().eq('id', postId);
+        if (dpErr) throw dpErr;
+
+        // 3) storage objects (best effort)
+        await removeUploadedObjects(paths);
+
+        if (currentDetailPostId === postId) closePostDetailModal();
+        await loadPosts();
+      } catch (err) {
+        alert('Delete failed: ' + err.message);
       }
     }
 
