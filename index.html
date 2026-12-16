@@ -382,6 +382,7 @@
       justify-content: space-between;
       align-items: center;
       margin-bottom: 14px;
+      position: relative;   /* the Show Mine button is placed over the Author column */
     }
 
     .mail-bar {
@@ -470,6 +471,27 @@
       align-items: center;
       gap: 6px;
     }
+
+    .btn-show-mine {
+      position: absolute;
+      left: 50%;            /* replaced at runtime with the Author column's position */
+      background-color: #ffffff;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      padding: 6px 14px;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-show-mine:hover { background-color: #f1f5f9; }
+    .btn-show-mine.active {
+      background-color: #1e3a8a;
+      border-color: #1e3a8a;
+      color: #ffffff;
+    }
+    .btn-show-mine.active:hover { background-color: #172554; }
 
     .btn-see-all {
       background-color: #1e3a8a;
@@ -1509,6 +1531,8 @@
         <button class="btn-mail" onclick="sendMailToUser()">Send Mail to</button>
       </div>
 
+      <button type="button" class="btn-show-mine" id="btn-show-mine" onclick="toggleShowMine()" title="Show only the posts I wrote or acted on (Author or By)">Show Mine</button>
+
       <div class="pagination-export-group">
         <button type="button" class="btn-see-all" id="btn-see-all" onclick="toggleShowAllPosts()" title="Show every post on one page (no paging)">See All Posts</button>
 
@@ -1594,7 +1618,7 @@
             </th>
 
             <!-- Author : 엑셀 스타일 다중선택 필터 -->
-            <th class="clickable-th" style="width: 6%;" onclick="openPopover(event, 'popover-author')" title="Click to filter Author">
+            <th id="th-author" class="clickable-th" style="width: 6%;" onclick="openPopover(event, 'popover-author')" title="Click to filter Author">
               Author 
               <svg class="excel-icon" id="icon-filter-author" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M3 4c0-.55.45-1 1-1h16c.55 0 1 .45 1 1v1.59c0 .27-.11.52-.29.71L14 13.01V20c0 .55-.45 1-1 1h-2c-.55 0-1-.45-1-1v-6.99l-6.71-6.7A.996.996 0 0 1 3 5.59V4z"/>
@@ -2099,6 +2123,45 @@
       bar.innerHTML = html;
     }
 
+    // Show only my own posts (off by default — everything is shown).
+    let showMineOnly = false;
+    function syncShowMineButton() {
+      const btn = document.getElementById('btn-show-mine');
+      if (!btn) return;
+      btn.textContent = showMineOnly ? 'Show All' : 'Show Mine';
+      btn.classList.toggle('active', showMineOnly);
+      btn.title = showMineOnly ? 'Show everyone\'s posts' : 'Show only the posts I wrote or acted on (Author or By)';
+    }
+
+    // Keep the button sitting directly above the Author column.
+    function positionShowMineButton() {
+      const btn = document.getElementById('btn-show-mine');
+      const th = document.getElementById('th-author');
+      const bar = document.querySelector('.controls-header');
+      if (!btn || !th || !bar) return;
+
+      const thRect = th.getBoundingClientRect();
+      const barRect = bar.getBoundingClientRect();
+      const centre = thRect.left + thRect.width / 2 - barRect.left - btn.offsetWidth / 2;
+      const maxLeft = barRect.width - btn.offsetWidth;
+      btn.style.left = `${Math.max(0, Math.min(centre, maxLeft))}px`;
+    }
+
+    window.addEventListener('resize', positionShowMineButton);
+
+    function toggleShowMine() {
+      if (!currentUser) {
+        alert('Please sign in first.');
+        checkAuth();
+        return;
+      }
+      showMineOnly = !showMineOnly;
+      syncShowMineButton();
+      closeAllPopovers();
+      resetToFirstPage();
+      renderPostsTable();
+    }
+
     // Toggle between paged view and one long list of every matched post.
     function toggleShowAllPosts() {
       showAllPosts = !showAllPosts;
@@ -2156,6 +2219,8 @@
         title: ''
       };
       contentMatchIds = null;
+      showMineOnly = false;
+      syncShowMineButton();
 
       // Clear the text search inputs inside the popovers, if present
       const appNoInput = document.getElementById('popover-search-app-no');
@@ -2898,6 +2963,8 @@
 
       // 2. Filter & Search with Multi-select Arrays
       let filtered = processedList.filter(post => {
+        // "Show Mine": posts I wrote, or that I acted on (the By column)
+        if (showMineOnly && post.author !== currentUser && post.first_action_by !== currentUser) return false;
         // Multi-select Category filter
         if (currentFilters.category && currentFilters.category.length > 0) {
           if (!currentFilters.category.includes(post.category || '')) return false;
@@ -3119,6 +3186,8 @@
           </tr>
         `;
       }).join('');
+
+      positionShowMineButton();
     }
 
     // Attention Toggle Handler (Author-only, disabled once Status is DONE)
@@ -4066,6 +4135,11 @@
       checkAuth();
       populateUserDropdown();
       loadPosts();
+
+      // Follow the Author column when the table is scrolled sideways.
+      const tableBox = document.querySelector('.table-container');
+      if (tableBox) tableBox.addEventListener('scroll', positionShowMineButton);
+      positionShowMineButton();
     });
   </script>
 </body>
