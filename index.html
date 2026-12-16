@@ -456,6 +456,21 @@
       gap: 6px;
     }
 
+    .btn-see-all {
+      background-color: #1e3a8a;
+      color: #ffffff;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 4px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-see-all:hover { background-color: #172554; }
+    .btn-see-all.active { background-color: #16a34a; }
+    .btn-see-all.active:hover { background-color: #15803d; }
+
     .btn-reset-filters:hover {
       background-color: #145232;
     }
@@ -1090,6 +1105,43 @@
     }
     .sticky-top .header-bar { margin-bottom: 12px; }
 
+    .refresh-notice {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #1d4ed8;
+      white-space: nowrap;
+    }
+    .refresh-notice svg { flex-shrink: 0; }
+    .refresh-notice kbd {
+      display: inline-block;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      padding: 1px 6px;
+      margin: 0 1px;
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #334155;
+      line-height: 1.4;
+    }
+    .refresh-notice-mac { color: #64748b; font-weight: 500; }
+
+    @media (max-width: 1500px) {
+      .refresh-notice-mac { display: none; }
+    }
+    @media (max-width: 1100px) {
+      .refresh-notice { display: none; }
+    }
+
     .btn-new-post {
       background-color: var(--primary);
       color: #fff;
@@ -1407,6 +1459,15 @@
     <div class="sticky-top">
       <div class="header-bar">
         <div class="main-title-header">Patent IT Bulletin Board</div>
+
+        <div class="refresh-notice">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+            <polyline points="21 3 21 9 15 9"></polyline>
+          </svg>
+          <span>To make sure you are using the latest version, press <kbd>Ctrl</kbd> + <kbd>F5</kbd> <span class="refresh-notice-mac">(Mac: <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd>)</span></span>
+        </div>
+
         <div class="user-profile-bar" id="user-bar">
           <button class="btn-new-post" onclick="openNewPostModal()">+ WRITE A POST</button>
           <span>Logged in as: <strong class="user-badge" id="current-user-name">-</strong></span>
@@ -1431,6 +1492,8 @@
       </div>
 
       <div class="pagination-export-group">
+        <button type="button" class="btn-see-all" id="btn-see-all" onclick="toggleShowAllPosts()" title="Show every post on one page (no paging)">See All Posts</button>
+
         <div class="pagination" id="pagination-bar"></div>
 
         <button class="btn-export-excel-icon" onclick="exportPostsToExcel()" title="Export the currently filtered/sorted table to an Excel file">
@@ -1629,6 +1692,9 @@
     // Pagination: the table renders one page of rows at a time; the rest of
     // the filtered set stays in currentFilteredPosts (used by Excel export).
     const ROWS_PER_PAGE = 100;
+    // "See All Posts": no paging at all — every matched row on one scroll.
+    let showAllPosts = false;
+    function pageSize() { return showAllPosts ? Infinity : ROWS_PER_PAGE; }
     let currentPage = 1;
 
     // Filters are now Arrays for Multi-Select support!
@@ -1921,13 +1987,13 @@
       }
 
       // Everything fits on one page: keep the original "X of Y" wording.
-      if (matched <= ROWS_PER_PAGE) {
+      if (matched <= pageSize()) {
         el.innerHTML = `Showing <span class="count-highlight">${matched}</span> of <span class="count-highlight">${total}</span>`;
         return;
       }
 
-      const from = (currentPage - 1) * ROWS_PER_PAGE + 1;
-      const to = Math.min(currentPage * ROWS_PER_PAGE, matched);
+      const from = (currentPage - 1) * pageSize() + 1;
+      const to = Math.min(currentPage * pageSize(), matched);
 
       let html = `Showing <span class="count-highlight">${from}-${to}</span> of <span class="count-highlight">${matched}</span>`;
       if (matched !== total) {
@@ -1943,7 +2009,7 @@
       const bar = document.getElementById('pagination-bar');
       if (!bar) return;
 
-      const totalPages = Math.max(1, Math.ceil(matchedCount / ROWS_PER_PAGE));
+      const totalPages = Math.max(1, Math.ceil(matchedCount / pageSize()));
 
       // A single page of results needs no controls.
       if (matchedCount === 0 || totalPages <= 1) {
@@ -1975,8 +2041,31 @@
       bar.innerHTML = html;
     }
 
+    // Toggle between paged view and one long list of every matched post.
+    function toggleShowAllPosts() {
+      showAllPosts = !showAllPosts;
+      currentPage = 1;
+
+      const btn = document.getElementById('btn-see-all');
+      if (btn) {
+        btn.textContent = showAllPosts ? 'Paged View' : 'See All Posts';
+        btn.classList.toggle('active', showAllPosts);
+        btn.title = showAllPosts
+          ? `Back to ${ROWS_PER_PAGE} posts per page`
+          : 'Show every post on one page (no paging)';
+      }
+
+      // Give the full list more room on screen; put it back when paging again.
+      const container = document.querySelector('.table-container');
+      if (container) container.style.maxHeight = showAllPosts ? '78vh' : '';
+
+      closeAllPopovers();
+      renderPostsTable();
+      if (container) container.scrollTop = 0;
+    }
+
     function goToPage(page) {
-      const totalPages = Math.max(1, Math.ceil(currentFilteredPosts.length / ROWS_PER_PAGE));
+      const totalPages = Math.max(1, Math.ceil(currentFilteredPosts.length / pageSize()));
       const target = Math.max(1, Math.min(page, totalPages));
       if (target === currentPage) return;
 
@@ -2757,12 +2846,12 @@
       // 4. Take the current page's slice. The page index is clamped here so a
       //    filter that shrinks the result set can't strand the view on an
       //    empty page.
-      const totalPages = Math.max(1, Math.ceil(filtered.length / ROWS_PER_PAGE));
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize()));
       if (currentPage > totalPages) currentPage = totalPages;
       if (currentPage < 1) currentPage = 1;
 
-      const startIndex = (currentPage - 1) * ROWS_PER_PAGE;
-      const pageRows = filtered.slice(startIndex, startIndex + ROWS_PER_PAGE);
+      const startIndex = (currentPage - 1) * pageSize();
+      const pageRows = showAllPosts ? filtered : filtered.slice(startIndex, startIndex + pageSize());
 
       renderPagination(filtered.length);
       updatePostCountDisplay();
