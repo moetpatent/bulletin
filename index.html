@@ -472,26 +472,34 @@
       gap: 6px;
     }
 
-    .btn-show-mine {
+    .seg-toggle {
       position: absolute;
       left: 50%;            /* replaced at runtime with the Author column's position */
-      background-color: #ffffff;
-      color: #334155;
+      display: inline-flex;
+      background: #f1f5f9;
       border: 1px solid #cbd5e1;
-      padding: 6px 14px;
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      background: none;
+      border: none;
       border-radius: 4px;
+      padding: 4px 14px;
       font-size: 0.85rem;
       font-weight: 600;
+      color: #64748b;
       cursor: pointer;
       white-space: nowrap;
     }
-    .btn-show-mine:hover { background-color: #f1f5f9; }
-    .btn-show-mine.active {
-      background-color: #1e3a8a;
-      border-color: #1e3a8a;
+    .seg-btn:hover { color: #0f172a; background: #e2e8f0; }
+    .seg-btn.active {
+      background: var(--primary);
       color: #ffffff;
+      cursor: default;
     }
-    .btn-show-mine.active:hover { background-color: #172554; }
+    .seg-btn.active:hover { background: var(--primary); }
 
     .btn-see-all {
       background-color: #1e3a8a;
@@ -1531,7 +1539,10 @@
         <button class="btn-mail" onclick="sendMailToUser()">Send Mail to</button>
       </div>
 
-      <button type="button" class="btn-show-mine" id="btn-show-mine" onclick="toggleShowMine()" title="Show only the posts I wrote or acted on (Author or By)">Show Mine</button>
+      <div class="seg-toggle" id="btn-show-mine">
+        <button type="button" class="seg-btn" id="seg-mine" onclick="setShowMine(true)" title="Only the posts I wrote or acted on (Author or By)">Show Mine</button>
+        <button type="button" class="seg-btn" id="seg-all" onclick="setShowMine(false)" title="Everyone's posts">Show All</button>
+      </div>
 
       <div class="pagination-export-group">
         <button type="button" class="btn-see-all" id="btn-see-all" onclick="toggleShowAllPosts()" title="Show every post on one page (no paging)">See All Posts</button>
@@ -2126,11 +2137,10 @@
     // Show only my own posts (off by default — everything is shown).
     let showMineOnly = false;
     function syncShowMineButton() {
-      const btn = document.getElementById('btn-show-mine');
-      if (!btn) return;
-      btn.textContent = showMineOnly ? 'Show All' : 'Show Mine';
-      btn.classList.toggle('active', showMineOnly);
-      btn.title = showMineOnly ? 'Show everyone\'s posts' : 'Show only the posts I wrote or acted on (Author or By)';
+      const mine = document.getElementById('seg-mine');
+      const all = document.getElementById('seg-all');
+      if (mine) mine.classList.toggle('active', showMineOnly);
+      if (all) all.classList.toggle('active', !showMineOnly);
     }
 
     // Keep the button sitting directly above the Author column.
@@ -2149,13 +2159,15 @@
 
     window.addEventListener('resize', positionShowMineButton);
 
-    function toggleShowMine() {
-      if (!currentUser) {
+    function setShowMine(onlyMine) {
+      if (onlyMine && !currentUser) {
         alert('Please sign in first.');
         checkAuth();
         return;
       }
-      showMineOnly = !showMineOnly;
+      if (showMineOnly === onlyMine) return;
+
+      showMineOnly = onlyMine;
       syncShowMineButton();
       closeAllPopovers();
       resetToFirstPage();
@@ -4139,6 +4151,7 @@
       // Follow the Author column when the table is scrolled sideways.
       const tableBox = document.querySelector('.table-container');
       if (tableBox) tableBox.addEventListener('scroll', positionShowMineButton);
+      syncShowMineButton();
       positionShowMineButton();
     });
   </script>
