@@ -1932,11 +1932,31 @@
       } else if (field === 'title') {
         const val = document.getElementById('popover-search-title').value.trim().toLowerCase();
         currentFilters.title = val;
+        // Bodies are no longer held in the browser, so ask the DB which posts
+        // contain the term. Titles are still matched locally.
+        searchContentIds(val);
       }
       closeAllPopovers();
       resetToFirstPage();
       updateFilterBadges();
       renderPostsTable();
+    }
+
+    // Post ids whose body matches the current search term (null = not searched yet)
+    let contentMatchIds = null;
+    async function searchContentIds(term) {
+      if (!term) { contentMatchIds = null; return; }
+      try {
+        const safe = term.replace(/[%_,()]/g, ' ');
+        const { data, error } = await supabaseClient
+          .from('posts').select('id').ilike('content', `%${safe}%`);
+        if (error) throw error;
+        contentMatchIds = new Set((data || []).map(r => r.id));
+      } catch (err) {
+        console.warn('Content search failed, matching titles only:', err.message);
+        contentMatchIds = new Set();
+      }
+      if (currentFilters.title === term) renderPostsTable();
     }
 
     function clearSearch(field) {
@@ -1946,6 +1966,7 @@
       } else if (field === 'title') {
         document.getElementById('popover-search-title').value = '';
         currentFilters.title = '';
+        contentMatchIds = null;
       }
       closeAllPopovers();
       resetToFirstPage();
@@ -2129,6 +2150,7 @@
         appNo: '',
         title: ''
       };
+      contentMatchIds = null;
 
       // Clear the text search inputs inside the popovers, if present
       const appNoInput = document.getElementById('popover-search-app-no');
@@ -2664,32 +2686,92 @@
     }
 
     // Fetch Posts & Comment Counts
-    async function loadPosts() {
-      try {
-        const { data: posts, error: postsError } = await supabaseClient
-          .from('posts')
-          .select('*')
-          .order('id', { ascending: false });
+    // Fetch a whole table in slices.
+    //
+    // One big SELECT trips Postgres' statement timeout once the posts carry a lot
+    // of content (pasted images are stored inside the HTML), which is what the
+    // "canceling statement due to statement timeout" message was. Asking for a few
+    // hundred rows at a time keeps every single request short; if one still times
+    // out we ask for a smaller slice and retry that same slice. Slower overall,
+    // but it finishes instead of failing.
+    async function fetchAllRows(table, columns, orderCol, startChunk, onProgress) {
+      const rows = [];
+      let chunk = startChunk || 200;   // rows per request (kept below PostgREST's row cap)
+      let offset = 0;
 
-        if (postsError) throw postsError;
-        postsData = posts || [];
+      for (;;) {
+        const { data, error } = await supabaseClient
+          .from(table)
+          .select(columns)
+          .order(orderCol, { ascending: false })
+          .range(offset, offset + chunk - 1);
+
+        if (error) {
+          if (chunk > 10) {
+            chunk = Math.max(10, Math.floor(chunk / 2));
+            console.warn(`${table}: slice too slow, retrying with ${chunk} rows`, error.message);
+            continue;           // same offset, smaller slice
+          }
+          throw error;
+        }
+
+        const got = data || [];
+        rows.push(...got);
+        if (onProgress) onProgress(rows.length);
+        if (got.length < chunk) break;   // last slice
+        offset += got.length;
+      }
+
+      return rows;
+    }
+
+    // The post list needs every column EXCEPT the body, which holds pasted images
+    // and makes up ~22MB of the table. Column names are read from one sample row
+    // so this keeps working if columns are added later.
+    let postListColumns = null;
+    async function getPostListColumns() {
+      if (postListColumns) return postListColumns;
+      const { data, error } = await supabaseClient.from('posts').select('*').limit(1);
+      if (error || !data || data.length === 0) return '*';
+      postListColumns = Object.keys(data[0]).filter(c => c !== 'content').join(', ');
+      return postListColumns;
+    }
+
+    // Bodies are fetched one at a time, when a post is opened, and kept after that.
+    const postContentCache = {};
+    async function fetchPostContent(postId) {
+      if (postContentCache[postId] !== undefined) return postContentCache[postId];
+      const { data, error } = await supabaseClient
+        .from('posts').select('content').eq('id', postId).single();
+      if (error) throw error;
+      postContentCache[postId] = (data && data.content) || '';
+      return postContentCache[postId];
+    }
+
+    async function loadPosts() {
+      const tbody = document.getElementById('posts-tbody');
+      const showLoading = (text) => {
+        if (tbody) tbody.innerHTML = `<tr><td colspan="17" style="padding: 24px; color: #64748b;">${text}</td></tr>`;
+      };
+
+      try {
+        showLoading('Loading bulletin data...');
+
+        const cols = await getPostListColumns();
+        postsData = await fetchAllRows('posts', cols, 'id', 200,
+          n => showLoading(`Loading bulletin data... ${n} posts`));
 
         try {
-          const { data: comments, error: commentsError } = await supabaseClient
-            .from('comments')
-            .select('post_id, created_at');
-
-          if (!commentsError && comments) {
-            commentsCountMap = {};
-            commentsLatestMap = {};
-            comments.forEach(c => {
-              const pid = c.post_id;
-              commentsCountMap[pid] = (commentsCountMap[pid] || 0) + 1;
-              if (c.created_at && (!commentsLatestMap[pid] || c.created_at > commentsLatestMap[pid])) {
-                commentsLatestMap[pid] = c.created_at;
-              }
-            });
-          }
+          const comments = await fetchAllRows('comments', 'post_id, created_at', 'id', 200);
+          commentsCountMap = {};
+          commentsLatestMap = {};
+          comments.forEach(c => {
+            const pid = c.post_id;
+            commentsCountMap[pid] = (commentsCountMap[pid] || 0) + 1;
+            if (c.created_at && (!commentsLatestMap[pid] || c.created_at > commentsLatestMap[pid])) {
+              commentsLatestMap[pid] = c.created_at;
+            }
+          });
         } catch (cErr) {
           console.warn('Failed to load comment counts:', cErr);
         }
@@ -2701,9 +2783,9 @@
         renderPostsTable();
       } catch (err) {
         console.error('Fetch error:', err);
-        document.getElementById('posts-tbody').innerHTML = `
-          <tr><td colspan="17" style="color: red; padding: 20px;">Failed to load data: ${err.message}</td></tr>
-        `;
+        showLoading(`<span style="color:red;">Failed to load data: ${err.message}</span>
+          <button type="button" style="margin-left:12px;padding:4px 12px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;"
+                  onclick="loadPosts()">Retry</button>`);
       }
     }
 
@@ -2848,7 +2930,7 @@
         // Title / Content search (matches either field)
         if (currentFilters.title) {
           const titleMatch = (post.title || '').toLowerCase().includes(currentFilters.title);
-          const contentMatch = htmlToPlainText(post.content || '').toLowerCase().includes(currentFilters.title);
+          const contentMatch = !!contentMatchIds && contentMatchIds.has(post.id);
           if (!titleMatch && !contentMatch) return false;
         }
         return true;
@@ -3094,7 +3176,6 @@
           'Issue Type': post.issue_type || '-',
           'Urgency': post.urgency || 'Normal',
           'Title': post.title || '',
-          'Content': htmlToPlainText(post.content),
           'Author': post.author || '-',
           'Status': dispLabel(post._status),
           'Attention': post.attention ? 'Yes' : '-',
@@ -3188,7 +3269,22 @@
       document.getElementById('modal-post-author').textContent = post.author || '-';
       document.getElementById('modal-post-status').textContent = dispLabel(post.status || 'PENDING');
       document.getElementById('modal-post-date').textContent = formatDate(post.created_at || post.date);
-      document.getElementById('modal-post-content').innerHTML = post.content || '<p style="color:#94a3b8;">No content</p>';
+      const contentBox = document.getElementById('modal-post-content');
+      if (post.content !== undefined && post.content !== null) {
+        contentBox.innerHTML = post.content || '<p style="color:#94a3b8;">No content</p>';
+      } else {
+        contentBox.innerHTML = '<p style="color:#94a3b8;">Loading content...</p>';
+        fetchPostContent(postId)
+          .then(html => {
+            if (currentDetailPostId !== postId) return;   // user already closed/switched
+            post.content = html;
+            contentBox.innerHTML = html || '<p style="color:#94a3b8;">No content</p>';
+          })
+          .catch(err => {
+            if (currentDetailPostId !== postId) return;
+            contentBox.innerHTML = `<p style="color:#dc2626;">Failed to load content: ${escapeHtml(err.message)}</p>`;
+          });
+      }
 
       // Clear the previous post's comments before the new ones are fetched.
       // Otherwise stale comment badges stay clickable during the fetch while
