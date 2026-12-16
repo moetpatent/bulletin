@@ -822,7 +822,10 @@
       transition: background-color 0.1s, color 0.1s;
     }
     .attention-toggle-btn:hover { background-color: #f1f5f9; }
-    .attention-toggle-btn.active { color: #d97706; }
+    /* The emoji keeps its own colour, so "off" is shown by fading it out. */
+    .attention-toggle-btn.off { filter: grayscale(1); opacity: 0.3; }
+    .attention-toggle-btn.off:hover { filter: grayscale(0.3); opacity: 0.75; background-color: #fef3c7; }
+    .attention-toggle-btn.active { color: #d97706; opacity: 1; }
     .attention-toggle-btn.active:hover { background-color: #fef3c7; }
     .attention-toggle-btn.locked { cursor: default; color: #e2e8f0; }
     .attention-toggle-btn.locked:hover { background-color: transparent; }
@@ -1604,7 +1607,13 @@
             </th>
 
             <!-- Attention : Author가 토글 (raised-hand icon). Status가 DONE이 되면 강제로 꺼지고 잠김 -->
-            <th style="width: 4%;" title="Author can raise/lower attention. Locked off once Status is DONE.">Attention</th>
+            <th class="clickable-th" style="width: 5%;" onclick="openPopover(event, 'popover-attention')" title="Author/administrator can raise or lower attention. Locked off once Status is DONE. Click to filter.">
+              Attention <span style="font-weight:500;">(click hand)</span>
+              <svg class="excel-icon" id="icon-filter-attention" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M3 4c0-.55.45-1 1-1h16c.55 0 1 .45 1 1v1.59c0 .27-.11.52-.29.71L14 13.01V20c0 .55-.45 1-1 1h-2c-.55 0-1-.45-1-1v-6.99l-6.71-6.7A.996.996 0 0 1 3 5.59V4z"/>
+              </svg>
+              <div id="popover-attention" class="custom-popover filter-menu" onclick="event.stopPropagation()"></div>
+            </th>
 
             <!-- Post Date : 기능 없음 -->
             <th style="width: 7%;">Post Date</th>
@@ -1690,6 +1699,13 @@
     
     // Global Cache for app_users (username -> email)
     let appUsersMap = {};
+    // app_users.administrator = TRUE  ->  may do the author-only actions on ANY post
+    let adminUsers = new Set();
+    function isAdminUser() { return !!currentUser && adminUsers.has(currentUser); }
+    // Who may act on this post: its author, or an administrator
+    function canActOnPost(post) {
+      return !!currentUser && (post.author === currentUser || isAdminUser());
+    }
 
     // ==========================================
     // Table Sorting, Filtering & Search States
@@ -1716,6 +1732,7 @@
       status: [],
       firstActionBy: [],
       approval: [],
+      attention: [],
       appNo: '',
       title: ''
     };
@@ -1815,6 +1832,8 @@
       const nowIsoA = new Date().toISOString();
       const extraApproval = Array.from(new Set(postsData.map(p => derivePostMetrics(p, nowIsoA)._approvalLabel))).filter(l => !baseApproval.includes(l)).sort();
       buildMultiSelectMenu('popover-approval', 'approval', baseApproval.concat(extraApproval));
+
+      buildMultiSelectMenu('popover-attention', 'attention', ['Raised', 'None']);
 
       // 4. Author
       const uniqueAuthors = Array.from(new Set(postsData.map(p => p.author).filter(Boolean))).sort();
@@ -1975,6 +1994,9 @@
       const approvalIcon = document.getElementById('icon-filter-approval');
       if (approvalIcon) approvalIcon.classList.toggle('active', (currentFilters.approval || []).length > 0);
 
+      const attentionIcon = document.getElementById('icon-filter-attention');
+      if (attentionIcon) attentionIcon.classList.toggle('active', (currentFilters.attention || []).length > 0);
+
       const appNoIcon = document.getElementById('icon-search-app-no');
       if (appNoIcon) appNoIcon.classList.toggle('active', !!currentFilters.appNo);
 
@@ -2103,6 +2125,7 @@
         status: [],
         firstActionBy: [],
         approval: [],
+        attention: [],
         appNo: '',
         title: ''
       };
@@ -2139,14 +2162,24 @@
     async function populateUserDropdown() {
       const selectEl = document.getElementById('select-user');
       try {
-        const { data, error } = await supabaseClient
+        let { data, error } = await supabaseClient
           .from('app_users')
-          .select('username, email')
+          .select('username, email, administrator')
           .order('username', { ascending: true });
+
+        // Older DBs may not expose the administrator column; fall back without it.
+        if (error) {
+          console.warn('administrator column unavailable, admin rights disabled:', error.message);
+          ({ data, error } = await supabaseClient
+            .from('app_users')
+            .select('username, email')
+            .order('username', { ascending: true }));
+        }
 
         if (error) throw error;
 
         appUsersMap = {};
+        adminUsers = new Set((data || []).filter(u => u.administrator === true).map(u => u.username));
         if (!data || data.length === 0) {
           selectEl.innerHTML = '<option value="">No users found</option>';
           return;
@@ -2157,6 +2190,9 @@
           appUsersMap[user.username] = emailVal;
           return `<option value="${emailVal}">${user.username}</option>`;
         }).join('');
+
+        // The table's buttons depend on admin rights, so redraw once they are known.
+        if (postsData.length) renderPostsTable();
 
       } catch (err) {
         console.error('Failed to load user list:', err);
@@ -2582,6 +2618,7 @@
         
         loginBtn.disabled = false;
         loginBtn.textContent = 'Sign In';
+        populateUserDropdown();
         loadPosts();
 
       } catch (err) {
@@ -2802,6 +2839,10 @@
         if (currentFilters.approval && currentFilters.approval.length > 0) {
           if (!currentFilters.approval.includes(post._approvalLabel)) return false;
         }
+        // Attention filter
+        if (currentFilters.attention && currentFilters.attention.length > 0) {
+          if (!currentFilters.attention.includes(post.attention ? 'Raised' : 'None')) return false;
+        }
         // App No. search
         if (currentFilters.appNo && !(post.app_number || '').toLowerCase().includes(currentFilters.appNo)) return false;
         // Title / Content search (matches either field)
@@ -2942,20 +2983,20 @@
         const safeAuthor = escapeHtml(post.author || '');
 
         // Attention Toggle (raised-hand icon)
-        // - Only the post's author can toggle it on/off.
+        // - The post's author, or an administrator, can toggle it on/off.
         // - Once Status is DONE, attention is force-cleared and can never be toggled again.
         // NOTE: the ✋ emoji renders with its own built-in color regardless of CSS `color`,
         // so the icon glyph itself must only be present in the markup when attention is ON.
-        const isAuthorOfPost = (post.author === currentUser);
+        const isAuthorOfPost = canActOnPost(post);
         const attentionOn = !!post.attention;
         let attentionHtml;
         if (status === 'DONE') {
           attentionHtml = `<span class="attention-toggle-btn locked" title="Locked: post is DONE"></span>`;
         } else if (isAuthorOfPost) {
           attentionHtml = `
-            <button type="button" class="attention-toggle-btn ${attentionOn ? 'active' : ''}" 
+            <button type="button" class="attention-toggle-btn ${attentionOn ? 'active' : 'off'}" 
                     onclick="toggleAttention(${post.id})" 
-                    title="${attentionOn ? 'Click to remove attention' : 'Click to raise attention'}">${attentionOn ? '✋' : ''}</button>
+                    title="${attentionOn ? 'Click to remove attention' : 'Click to raise attention'}">✋</button>
           `;
         } else {
           attentionHtml = attentionOn
@@ -2998,8 +3039,8 @@
       const post = postsData.find(p => p.id === postId);
       if (!post) return;
 
-      if (post.author !== currentUser) {
-        alert(`Only the author (${post.author}) can toggle attention.`);
+      if (!canActOnPost(post)) {
+        alert(`Only the author (${post.author}) or an administrator can toggle attention.`);
         return;
       }
 
@@ -3431,8 +3472,8 @@
     async function handleDeletePost(postId) {
       const post = postsData.find(p => p.id === postId);
       if (!post) return;
-      if (!currentUser || post.author !== currentUser) {
-        alert(`Only the author (${post.author}) can delete this post.`);
+      if (!canActOnPost(post)) {
+        alert(`Only the author (${post.author}) or an administrator can delete this post.`);
         return;
       }
       const ok = confirm(`Delete post #${post.id}?\n"${post.title || ''}"\n\nThis removes the post, its comments and attachments. This cannot be undone.`);
@@ -3474,8 +3515,8 @@
       const post = postsData.find(p => p.id === postId);
       if (!post) return;
 
-      if (post.author !== currentUser) {
-        alert(`Only the author (${post.author}) can review and approve.`);
+      if (!canActOnPost(post)) {
+        alert(`Only the author (${post.author}) or an administrator can review and approve.`);
         return;
       }
 
