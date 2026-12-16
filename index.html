@@ -501,62 +501,10 @@
     }
     .seg-btn.active:hover { background: var(--primary); }
 
-    .btn-see-all {
-      background-color: #1e3a8a;
-      color: #ffffff;
-      border: none;
-      padding: 6px 14px;
-      border-radius: 4px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .btn-see-all:hover { background-color: #172554; }
-    .btn-see-all.active { background-color: #16a34a; }
-    .btn-see-all.active:hover { background-color: #15803d; }
-
     .btn-reset-filters:hover {
       background-color: #145232;
     }
 
-    .pagination {
-      display: flex;
-      gap: 4px;
-      align-items: center;
-      font-size: 0.85rem;
-    }
-
-    .pagination button {
-      border: 1px solid #cbd5e1;
-      background: #fff;
-      padding: 4px 8px;
-      border-radius: 3px;
-      cursor: pointer;
-    }
-
-    .pagination button:hover:not(:disabled):not(.active) {
-      background: #f1f5f9;
-      border-color: #94a3b8;
-    }
-
-    .pagination button.active {
-      background: #2563eb;
-      color: #fff;
-      font-weight: bold;
-      border-color: #2563eb;
-    }
-
-    .pagination button:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
-
-    .pagination .page-total {
-      color: #94a3b8;
-      font-size: 0.8rem;
-      margin-left: 2px;
-    }
 
     /* Table Section */
     /* The table body scrolls inside this box instead of stretching the page,
@@ -1545,10 +1493,6 @@
       </div>
 
       <div class="pagination-export-group">
-        <button type="button" class="btn-see-all" id="btn-see-all" onclick="toggleShowAllPosts()" title="Show every post on one page (no paging)">See All Posts</button>
-
-        <div class="pagination" id="pagination-bar"></div>
-
         <button class="btn-export-excel-icon" onclick="exportPostsToExcel()" title="Export the currently filtered/sorted table to an Excel file">
           <svg viewBox="0 0 32 32" width="29" height="29">
             <rect x="2" y="4" width="19" height="24" rx="2.5" fill="#185c37"/>
@@ -1757,11 +1701,7 @@
 
     // Pagination: the table renders one page of rows at a time; the rest of
     // the filtered set stays in currentFilteredPosts (used by Excel export).
-    const ROWS_PER_PAGE = 100;
-    // "See All Posts": no paging at all — every matched row on one scroll.
-    let showAllPosts = false;
-    function pageSize() { return showAllPosts ? Infinity : ROWS_PER_PAGE; }
-    let currentPage = 1;
+    // No paging: every matched post is always listed, on one scroll.
 
     // Filters are now Arrays for Multi-Select support!
     let currentFilters = {
@@ -2079,59 +2019,11 @@
         return;
       }
 
-      // Everything fits on one page: keep the original "X of Y" wording.
-      if (matched <= pageSize()) {
-        el.innerHTML = `Showing <span class="count-highlight">${matched}</span> of <span class="count-highlight">${total}</span>`;
-        return;
-      }
-
-      const from = (currentPage - 1) * pageSize() + 1;
-      const to = Math.min(currentPage * pageSize(), matched);
-
-      let html = `Showing <span class="count-highlight">${from}-${to}</span> of <span class="count-highlight">${matched}</span>`;
+      let html = `Showing <span class="count-highlight">${matched}</span> of <span class="count-highlight">${total}</span>`;
       if (matched !== total) {
-        html += ` <span style="color:#94a3b8;">(${total} total)</span>`;
+        html += ` <span style="color:#94a3b8;">(filtered)</span>`;
       }
       el.innerHTML = html;
-    }
-
-    // ==========================================
-    // Pagination
-    // ==========================================
-    function renderPagination(matchedCount) {
-      const bar = document.getElementById('pagination-bar');
-      if (!bar) return;
-
-      const totalPages = Math.max(1, Math.ceil(matchedCount / pageSize()));
-
-      // A single page of results needs no controls.
-      if (matchedCount === 0 || totalPages <= 1) {
-        bar.innerHTML = '';
-        return;
-      }
-
-      const isFirst = currentPage <= 1;
-      const isLast = currentPage >= totalPages;
-
-      // Show a sliding window of at most 7 page numbers around the current one.
-      const windowSize = 7;
-      let windowStart = Math.max(1, currentPage - Math.floor(windowSize / 2));
-      let windowEnd = Math.min(totalPages, windowStart + windowSize - 1);
-      windowStart = Math.max(1, windowEnd - windowSize + 1);
-
-      let html = '<span>Page</span>';
-      html += `<button type="button" onclick="goToPage(1)" ${isFirst ? 'disabled' : ''} title="First page">|&lt;</button>`;
-      html += `<button type="button" onclick="goToPage(${currentPage - 1})" ${isFirst ? 'disabled' : ''} title="Previous page">&lt;</button>`;
-
-      for (let p = windowStart; p <= windowEnd; p++) {
-        html += `<button type="button" class="${p === currentPage ? 'active' : ''}" onclick="goToPage(${p})">${p}</button>`;
-      }
-
-      html += `<button type="button" onclick="goToPage(${currentPage + 1})" ${isLast ? 'disabled' : ''} title="Next page">&gt;</button>`;
-      html += `<button type="button" onclick="goToPage(${totalPages})" ${isLast ? 'disabled' : ''} title="Last page">&gt;|</button>`;
-      html += `<span class="page-total">/ ${totalPages}</span>`;
-
-      bar.innerHTML = html;
     }
 
     // Show only my own posts (off by default — everything is shown).
@@ -2174,46 +2066,10 @@
       renderPostsTable();
     }
 
-    // Toggle between paged view and one long list of every matched post.
-    function toggleShowAllPosts() {
-      showAllPosts = !showAllPosts;
-      currentPage = 1;
-
-      const btn = document.getElementById('btn-see-all');
-      if (btn) {
-        btn.textContent = showAllPosts ? 'Paged View' : 'See All Posts';
-        btn.classList.toggle('active', showAllPosts);
-        btn.title = showAllPosts
-          ? `Back to ${ROWS_PER_PAGE} posts per page`
-          : 'Show every post on one page (no paging)';
-      }
-
-      const container = document.querySelector('.table-container');
-
-      closeAllPopovers();
-      renderPostsTable();
-      if (container) container.scrollTop = 0;
-    }
-
-    function goToPage(page) {
-      const totalPages = Math.max(1, Math.ceil(currentFilteredPosts.length / pageSize()));
-      const target = Math.max(1, Math.min(page, totalPages));
-      if (target === currentPage) return;
-
-      currentPage = target;
-      closeAllPopovers();
-      renderPostsTable();
-
-      // Start the new page at the top of the list rather than wherever the
-      // previous page happened to be scrolled to.
-      const container = document.querySelector('.table-container');
-      if (container) container.scrollTop = 0;
-    }
-
-    // Any change to what is being shown puts the view back on page 1 —
-    // otherwise a filter applied while on page 5 lands on a blank-looking page.
+    // A filter/search change should start the list from the top again.
     function resetToFirstPage() {
-      currentPage = 1;
+      const container = document.querySelector('.table-container');
+      if (container) container.scrollTop = 0;
     }
 
     // Reset all applied filters & searches back to the default (show everything)
@@ -3050,25 +2906,15 @@
       if (filtered.length === 0) {
         tbody.innerHTML = '<tr><td colspan="17" style="padding: 24px; color: #64748b;">No matching posts found.</td></tr>';
         currentFilteredPosts = [];
-        currentPage = 1;
-        renderPagination(0);
         updatePostCountDisplay();
         return;
       }
 
       currentFilteredPosts = filtered;
 
-      // 4. Take the current page's slice. The page index is clamped here so a
-      //    filter that shrinks the result set can't strand the view on an
-      //    empty page.
-      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize()));
-      if (currentPage > totalPages) currentPage = totalPages;
-      if (currentPage < 1) currentPage = 1;
+      // 4. Everything that matched goes on screen; the table itself scrolls.
+      const pageRows = filtered;
 
-      const startIndex = (currentPage - 1) * pageSize();
-      const pageRows = showAllPosts ? filtered : filtered.slice(startIndex, startIndex + pageSize());
-
-      renderPagination(filtered.length);
       updatePostCountDisplay();
 
       // 5. Render Table Rows
