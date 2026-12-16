@@ -3153,7 +3153,36 @@
     // ==========================================
     // Export Table to Excel (SheetJS)
     // ==========================================
-    function exportPostsToExcel() {
+    // Pull the bodies of the given post ids into postContentCache, a few at a time
+    // so no single request hits the statement timeout. No overall time limit:
+    // a slice that fails is retried smaller until it gets through.
+    async function fetchContentsForExport(ids, onProgress) {
+      const missing = ids.filter(id => postContentCache[id] === undefined);
+      let chunk = 20;
+      let i = 0;
+
+      while (i < missing.length) {
+        const slice = missing.slice(i, i + chunk);
+        const { data, error } = await supabaseClient
+          .from('posts').select('id, content').in('id', slice);
+
+        if (error) {
+          if (chunk > 1) {
+            chunk = Math.max(1, Math.floor(chunk / 2));
+            console.warn(`export: slice too slow, retrying with ${chunk} posts`, error.message);
+            continue;                       // same position, smaller slice
+          }
+          throw error;
+        }
+
+        (data || []).forEach(r => { postContentCache[r.id] = r.content || ''; });
+        slice.forEach(id => { if (postContentCache[id] === undefined) postContentCache[id] = ''; });
+        i += slice.length;
+        if (onProgress) onProgress(i, missing.length);
+      }
+    }
+
+    async function exportPostsToExcel() {
       if (typeof XLSX === 'undefined') {
         alert('Excel export library failed to load. Please check your internet connection and try again.');
         return;
@@ -3162,6 +3191,23 @@
       if (!currentFilteredPosts || currentFilteredPosts.length === 0) {
         alert('There is no data to export (the current filter/search has no matching rows).');
         return;
+      }
+
+      // The bodies are not kept in memory any more, so fetch the ones being
+      // exported. This can take a while on a large export; that is expected.
+      const btn = document.querySelector('.btn-export-excel-icon');
+      const originalTitle = btn ? btn.title : '';
+      try {
+        if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; btn.title = 'Preparing export...'; }
+        await fetchContentsForExport(
+          currentFilteredPosts.map(p => p.id),
+          (done, total) => { if (btn) btn.title = `Preparing export... ${done}/${total}`; }
+        );
+      } catch (err) {
+        alert('Failed to fetch post contents for export: ' + err.message);
+        return;
+      } finally {
+        if (btn) { btn.disabled = false; btn.style.opacity = ''; btn.title = originalTitle; }
       }
 
       // Build plain rows that mirror exactly what is shown in the on-screen table,
@@ -3176,6 +3222,7 @@
           'Issue Type': post.issue_type || '-',
           'Urgency': post.urgency || 'Normal',
           'Title': post.title || '',
+          'Content': htmlToPlainText(postContentCache[post.id] || post.content || ''),
           'Author': post.author || '-',
           'Status': dispLabel(post._status),
           'Attention': post.attention ? 'Yes' : '-',
@@ -3207,6 +3254,7 @@
         { wch: 12 }, // Action
         { wch: 12 }, // By
         { wch: 12 }, // Day(FA)
+        { wch: 12 }, // Day(Re)
         { wch: 13 }, // Day(done)
         { wch: 12 }  // Approval
       ];
